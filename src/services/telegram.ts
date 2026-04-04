@@ -1,6 +1,6 @@
 import { Bot } from "grammy";
 import { env } from "../config/env";
-import type { IncomingTransfer } from "../types";
+import type { AllStats, IncomingTransfer } from "../types";
 import { formatAlert } from "../utils/formatting";
 
 const bot = new Bot(env.telegramBotToken);
@@ -39,26 +39,17 @@ function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-export async function sendAlert(
-  transfer: IncomingTransfer,
-  monthlyTotal: number,
-  yearlyTotal: number
-): Promise<void> {
-  const message = formatAlert(transfer, monthlyTotal, yearlyTotal);
-  await sendWithRetry(env.telegramChatId, message);
-}
-
 export async function sendAlerts(
   transfers: IncomingTransfer[],
-  getStats: () => Promise<{ monthly: number; yearly: number }>
+  getStats: () => Promise<AllStats>
 ): Promise<void> {
   for (const transfer of transfers) {
-    const { monthly, yearly } = await getStats();
+    const stats = await getStats();
     await sendWithRetry(
       env.telegramChatId,
-      formatAlert(transfer, monthly, yearly)
+      formatAlert(transfer, stats)
     );
-    console.log(`Alert sent for ${transfer.amount} ${transfer.tokenSymbol}`);
+    console.log(`Alert sent for ${transfer.amount} ${transfer.tokenSymbol} (${transfer.chain})`);
     await sleep(DELAY_BETWEEN_MESSAGES_MS);
   }
 }

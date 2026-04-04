@@ -60,6 +60,7 @@ export function extractIncomingTransfers(
       for (const nt of tx.nativeTransfers) {
         if (nt.toUserAccount === address && nt.amount > 0) {
           transfers.push({
+            chain: "solana",
             signature: tx.signature,
             tokenMint: null,
             tokenSymbol: "SOL",
@@ -74,6 +75,7 @@ export function extractIncomingTransfers(
       for (const tt of tx.tokenTransfers) {
         if (tt.toUserAccount === address && tt.tokenAmount > 0) {
           transfers.push({
+            chain: "solana",
             signature: tx.signature,
             tokenMint: tt.mint,
             tokenSymbol: resolveTokenSymbol(tt.mint),

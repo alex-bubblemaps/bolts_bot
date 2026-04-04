@@ -1,27 +1,27 @@
 import { createClient } from "@supabase/supabase-js";
 import { env } from "../config/env";
-import type { IncomingTransfer } from "../types";
+import type { Chain, IncomingTransfer } from "../types";
 
 const supabase = createClient(env.supabaseUrl, env.supabaseKey);
 
-export async function getLastSignature(): Promise<string | null> {
+export async function getCursor(chain: Chain): Promise<string | null> {
   const { data, error } = await supabase
     .from("cursor")
-    .select("last_signature")
-    .eq("id", 1)
+    .select("last_value")
+    .eq("chain", chain)
     .single();
 
   if (error) {
     if (error.code === "PGRST116") return null;
     throw error;
   }
-  return data?.last_signature ?? null;
+  return data?.last_value ?? null;
 }
 
-export async function updateCursor(signature: string): Promise<void> {
+export async function updateCursor(chain: Chain, value: string): Promise<void> {
   const { error } = await supabase
     .from("cursor")
-    .upsert({ id: 1, last_signature: signature });
+    .upsert({ chain, last_value: value });
 
   if (error) throw error;
 }
@@ -32,6 +32,7 @@ export async function saveTransactions(
   if (transfers.length === 0) return [];
 
   const rows = transfers.map((t) => ({
+    chain: t.chain,
     signature: t.signature,
     token_mint: t.tokenMint,
     token_symbol: t.tokenSymbol,
@@ -42,7 +43,7 @@ export async function saveTransactions(
 
   const { data, error } = await supabase
     .from("transactions")
-    .upsert(rows, { onConflict: "signature", ignoreDuplicates: true })
+    .upsert(rows, { onConflict: "chain,signature", ignoreDuplicates: true })
     .select("signature");
 
   if (error) throw error;
@@ -51,42 +52,72 @@ export async function saveTransactions(
   return transfers.filter((t) => insertedSigs.has(t.signature));
 }
 
-export async function getMonthlyTotal(): Promise<number> {
+export async function getMonthlyTotal(chain?: Chain): Promise<number> {
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
   const period = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 
+  const txPromise = chain
+    ? supabase.rpc("sum_amount_usd_since", { since_date: monthStart, chain_filter: chain })
+    : supabase.rpc("sum_amount_usd_since", { since_date: monthStart });
+
+  const offsetQuery = supabase
+    .from("stats_offsets")
+    .select("amount_usd")
+    .eq("period", period);
+
+  const offsetPromise = chain
+    ? offsetQuery.eq("chain", chain)
+    : offsetQuery;
+
   const [txResult, offsetResult] = await Promise.all([
-    supabase.rpc("sum_amount_usd_since", { since_date: monthStart }),
-    supabase
-      .from("stats_offsets")
-      .select("amount_usd")
-      .eq("period", period)
-      .single(),
+    txPromise,
+    offsetPromise,
   ]);
 
-  const txSum = txResult.data ?? 0;
-  const offset = offsetResult.data?.amount_usd ?? 0;
+  if (txResult.error) throw txResult.error;
 
-  return Number(txSum) + Number(offset);
+  const txSum = txResult.data ?? 0;
+  const offsets = offsetResult.data ?? [];
+  const offsetTotal = offsets.reduce(
+    (sum: number, row: { amount_usd: number }) => sum + Number(row.amount_usd),
+    0
+  );
+
+  return Number(txSum) + offsetTotal;
 }
 
-export async function getYearlyTotal(): Promise<number> {
+export async function getYearlyTotal(chain?: Chain): Promise<number> {
   const now = new Date();
   const yearStart = new Date(now.getFullYear(), 0, 1).toISOString();
   const period = String(now.getFullYear());
 
+  const txPromise = chain
+    ? supabase.rpc("sum_amount_usd_since", { since_date: yearStart, chain_filter: chain })
+    : supabase.rpc("sum_amount_usd_since", { since_date: yearStart });
+
+  const offsetQuery = supabase
+    .from("stats_offsets")
+    .select("amount_usd")
+    .eq("period", period);
+
+  const offsetPromise = chain
+    ? offsetQuery.eq("chain", chain)
+    : offsetQuery;
+
   const [txResult, offsetResult] = await Promise.all([
-    supabase.rpc("sum_amount_usd_since", { since_date: yearStart }),
-    supabase
-      .from("stats_offsets")
-      .select("amount_usd")
-      .eq("period", period)
-      .single(),
+    txPromise,
+    offsetPromise,
   ]);
 
-  const txSum = txResult.data ?? 0;
-  const offset = offsetResult.data?.amount_usd ?? 0;
+  if (txResult.error) throw txResult.error;
 
-  return Number(txSum) + Number(offset);
+  const txSum = txResult.data ?? 0;
+  const offsets = offsetResult.data ?? [];
+  const offsetTotal = offsets.reduce(
+    (sum: number, row: { amount_usd: number }) => sum + Number(row.amount_usd),
+    0
+  );
+
+  return Number(txSum) + offsetTotal;
 }

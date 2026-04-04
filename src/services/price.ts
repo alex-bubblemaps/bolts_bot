@@ -1,7 +1,18 @@
+import type { Chain } from "../types";
+
 const GECKO_BASE_URL = "https://api.geckoterminal.com/api/v2";
-const NETWORK = "solana";
-const SOL_MINT = "So11111111111111111111111111111111111111112";
 const MAX_ADDRESSES_PER_REQUEST = 30;
+
+const CHAIN_CONFIG: Record<Chain, { network: string; nativeMint: string }> = {
+  solana: {
+    network: "solana",
+    nativeMint: "So11111111111111111111111111111111111111112",
+  },
+  ethereum: {
+    network: "eth",
+    nativeMint: "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+  },
+};
 
 interface GeckoTokenPriceResponse {
   data: {
@@ -12,9 +23,11 @@ interface GeckoTokenPriceResponse {
 }
 
 export async function getUsdPrices(
-  tokenMints: (string | null)[]
+  tokenMints: (string | null)[],
+  chain: Chain
 ): Promise<Map<string, number>> {
-  const addresses = tokenMints.map((mint) => mint ?? SOL_MINT);
+  const config = CHAIN_CONFIG[chain];
+  const addresses = tokenMints.map((mint) => mint ?? config.nativeMint);
   const uniqueAddresses = [...new Set(addresses)];
 
   if (uniqueAddresses.length === 0) return new Map();
@@ -24,7 +37,7 @@ export async function getUsdPrices(
   for (let i = 0; i < uniqueAddresses.length; i += MAX_ADDRESSES_PER_REQUEST) {
     const batch = uniqueAddresses.slice(i, i + MAX_ADDRESSES_PER_REQUEST);
     const joined = batch.join(",");
-    const url = `${GECKO_BASE_URL}/simple/networks/${NETWORK}/token_price/${joined}`;
+    const url = `${GECKO_BASE_URL}/simple/networks/${config.network}/token_price/${joined}`;
 
     const res = await fetch(url);
     if (!res.ok) {
@@ -48,6 +61,6 @@ export async function getUsdPrices(
   return prices;
 }
 
-export function getPriceKey(tokenMint: string | null): string {
-  return tokenMint ?? SOL_MINT;
+export function getPriceKey(tokenMint: string | null, chain: Chain): string {
+  return tokenMint ?? CHAIN_CONFIG[chain].nativeMint;
 }

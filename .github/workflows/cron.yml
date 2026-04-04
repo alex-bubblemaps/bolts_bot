@@ -1,4 +1,4 @@
-name: Track Solana Transactions
+name: Track Transactions
 
 on:
   schedule:
@@ -26,6 +26,7 @@ jobs:
       - run: npm start
         env:
           HELIUS_API_KEY: ${{ secrets.HELIUS_API_KEY }}
+          ALCHEMY_API_KEY: ${{ secrets.ALCHEMY_API_KEY }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}

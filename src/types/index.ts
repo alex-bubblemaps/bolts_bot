@@ -1,3 +1,5 @@
+export type Chain = "solana" | "ethereum";
+
 export interface NativeTransfer {
   fromUserAccount: string;
   toUserAccount: string;
@@ -24,6 +26,7 @@ export interface HeliusTransaction {
 }
 
 export interface IncomingTransfer {
+  chain: Chain;
   signature: string;
   tokenMint: string | null;
   tokenSymbol: string;
@@ -34,6 +37,7 @@ export interface IncomingTransfer {
 
 export interface TransactionRow {
   id: string;
+  chain: string;
   signature: string;
   token_mint: string | null;
   token_symbol: string;
@@ -41,4 +45,38 @@ export interface TransactionRow {
   amount_usd: number;
   timestamp: string;
   created_at: string;
+}
+
+export interface AlchemyTransfer {
+  blockNum: string;
+  hash: string;
+  from: string;
+  to: string;
+  value: number;
+  asset: string | null;
+  rawContract: {
+    address: string;
+    decimal: string;
+    value: string;
+  };
+}
+
+export interface AlchemyResponse {
+  jsonrpc: string;
+  id: number;
+  result: {
+    transfers: AlchemyTransfer[];
+    pageKey?: string;
+  };
+}
+
+export interface ChainStats {
+  monthly: number;
+  yearly: number;
+}
+
+export interface AllStats {
+  solana: ChainStats;
+  ethereum: ChainStats;
+  total: ChainStats;
 }

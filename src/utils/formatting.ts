@@ -1,4 +1,9 @@
-import type { IncomingTransfer } from "../types";
+import type { AllStats, Chain, IncomingTransfer } from "../types";
+
+const CHAIN_LABELS: Record<Chain, string> = {
+  solana: "Solana",
+  ethereum: "Ethereum",
+};
 
 function formatUsd(value: number): string {
   return value.toLocaleString("en-US", {
@@ -29,18 +34,20 @@ function formatDate(date: Date): string {
 
 export function formatAlert(
   transfer: IncomingTransfer,
-  monthlyTotal: number,
-  yearlyTotal: number
+  stats: AllStats
 ): string {
+  const chainLabel = CHAIN_LABELS[transfer.chain];
+
   const lines = [
-    "💰 <b>Nouveau transfert reçu</b>",
+    `💰 <b>Nouveau transfert reçu (${chainLabel})</b>`,
     "",
     `Token: <code>${transfer.tokenSymbol}</code>`,
     `Montant: ${formatAmount(transfer.amount)} ${transfer.tokenSymbol} (~${formatUsd(transfer.amountUsd)})`,
     `Date: ${formatDate(transfer.timestamp)}`,
     "",
-    `📊 Total mois: <b>${formatUsd(monthlyTotal)}</b>`,
-    `📊 Total année: <b>${formatUsd(yearlyTotal)}</b>`,
+    `📊 Ethereum — Mois: <b>${formatUsd(stats.ethereum.monthly)}</b> | Année: <b>${formatUsd(stats.ethereum.yearly)}</b>`,
+    `📊 Solana — Mois: <b>${formatUsd(stats.solana.monthly)}</b> | Année: <b>${formatUsd(stats.solana.yearly)}</b>`,
+    `📊 Total — Mois: <b>${formatUsd(stats.total.monthly)}</b> | Année: <b>${formatUsd(stats.total.yearly)}</b>`,
   ];
 
   return lines.join("\n");
