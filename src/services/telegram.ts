@@ -1,4 +1,4 @@
-import { Bot } from "grammy";
+import { Bot, GrammyError, HttpError } from "grammy";
 import { env } from "../config/env";
 import type { AllStats, IncomingTransfer } from "../types";
 import { formatAlert } from "../utils/formatting";
@@ -6,33 +6,41 @@ import { formatAlert } from "../utils/formatting";
 const bot = new Bot(env.telegramBotToken);
 
 const DELAY_BETWEEN_MESSAGES_MS = 1500;
+const MAX_SEND_ATTEMPTS = 3;
+const RETRY_BACKOFF_MS = 5000;
 
-async function sendWithRetry(chatId: string, text: string, retries = 3): Promise<void> {
-  for (let attempt = 1; attempt <= retries; attempt++) {
+/**
+ * Delay before retrying a failed send, or null when the error is not transient.
+ * Rate limits, Telegram 5xx responses and network failures are retried.
+ */
+function retryDelayMs(err: unknown, attempt: number): number | null {
+  if (err instanceof GrammyError) {
+    if (err.error_code === 429) {
+      return ((err.parameters?.retry_after ?? 10) + 1) * 1000;
+    }
+    if (err.error_code >= 500) return attempt * RETRY_BACKOFF_MS;
+    return null;
+  }
+  if (err instanceof HttpError) return attempt * RETRY_BACKOFF_MS;
+  return null;
+}
+
+async function sendWithRetry(chatId: string, text: string): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
     try {
       await bot.api.sendMessage(chatId, text, { parse_mode: "HTML" });
       return;
     } catch (err: unknown) {
-      const isRateLimit =
-        err instanceof Error && err.message.includes("429");
+      const delay = retryDelayMs(err, attempt);
+      if (delay === null || attempt >= MAX_SEND_ATTEMPTS) throw err;
 
-      if (isRateLimit && attempt < retries) {
-        const retryAfter = extractRetryAfter(err) ?? 10;
-        console.log(`Rate limited. Retrying in ${retryAfter}s...`);
-        await sleep((retryAfter + 1) * 1000);
-        continue;
-      }
-      throw err;
+      const reason = err instanceof Error ? err.message : String(err);
+      console.log(
+        `Telegram send failed (attempt ${attempt}/${MAX_SEND_ATTEMPTS}): ${reason}. Retrying in ${delay / 1000}s...`
+      );
+      await sleep(delay);
     }
   }
-}
-
-function extractRetryAfter(err: unknown): number | null {
-  if (err && typeof err === "object" && "parameters" in err) {
-    const params = (err as { parameters?: { retry_after?: number } }).parameters;
-    return params?.retry_after ?? null;
-  }
-  return null;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -73,9 +81,14 @@ function statsAfterTransfer(
   return stats;
 }
 
+/**
+ * Sends one alert per transfer, oldest first. `onSent` runs right after each
+ * successful send so a failure midway only leaves the unsent ones pending.
+ */
 export async function sendAlerts(
   transfers: IncomingTransfer[],
-  getStats: () => Promise<AllStats>
+  getStats: () => Promise<AllStats>,
+  onSent: (transfer: IncomingTransfer) => Promise<void>
 ): Promise<void> {
   const fullStats = await getStats();
 
@@ -86,6 +99,7 @@ export async function sendAlerts(
       env.telegramChatId,
       formatAlert(transfer, stats)
     );
+    await onSent(transfer);
     console.log(`Alert sent for ${transfer.amount} ${transfer.tokenSymbol} (${transfer.chain})`);
     await sleep(DELAY_BETWEEN_MESSAGES_MS);
   }

@@ -5,13 +5,22 @@ on:
     - cron: "*/10 * * * *"
   workflow_dispatch:
 
+permissions:
+  contents: read
+  actions: write
+
+# Never run two checks at once: both would send the same pending alerts.
+concurrency:
+  group: track-transactions
+  cancel-in-progress: false
+
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
   track:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
 
     steps:
       - uses: actions/checkout@v4
@@ -31,3 +40,12 @@ jobs:
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+
+      # GitHub disables scheduled workflows on public repos after 60 days
+      # without repository activity. Re-enabling it on each run keeps it alive.
+      - name: Keep scheduled workflow enabled
+        if: always()
+        continue-on-error: true
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/cron.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}

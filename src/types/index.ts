@@ -55,7 +55,7 @@ export interface AlchemyTransfer {
   value: number;
   asset: string | null;
   rawContract: {
-    address: string;
+    address: string | null;
     decimal: string;
     value: string;
   };

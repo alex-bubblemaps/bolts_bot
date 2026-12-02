@@ -6,13 +6,15 @@ import {
   getCursor,
   updateCursor,
   saveTransactions,
+  getPendingAlerts,
+  markNotified,
   getMonthlyTotal,
   getYearlyTotal,
 } from "./services/supabase";
 import { sendAlerts } from "./services/telegram";
 import type { AllStats, IncomingTransfer } from "./types";
 
-async function processSolana(): Promise<IncomingTransfer[]> {
+async function processSolana(): Promise<void> {
   console.log("[Solana] Starting...");
 
   const lastSignature = await getCursor("solana");
@@ -23,7 +25,7 @@ async function processSolana(): Promise<IncomingTransfer[]> {
 
   if (transactions.length === 0) {
     console.log("[Solana] No new transactions.");
-    return [];
+    return;
   }
 
   const rawTransfers = extractIncomingTransfers(transactions, env.solanaWatchedAddress);
@@ -32,7 +34,7 @@ async function processSolana(): Promise<IncomingTransfer[]> {
   if (rawTransfers.length === 0) {
     await updateCursor("solana", transactions[0].signature);
     console.log("[Solana] No incoming transfers. Cursor updated.");
-    return [];
+    return;
   }
 
   const mints = rawTransfers.map((t) => t.tokenMint);
@@ -50,17 +52,16 @@ async function processSolana(): Promise<IncomingTransfer[]> {
   if (transfers.length === 0) {
     await updateCursor("solana", transactions[0].signature);
     console.log("[Solana] All transfers below threshold. Cursor updated.");
-    return [];
+    return;
   }
 
   const saved = await saveTransactions(transfers);
-  console.log(`[Solana] Saved ${saved.length} new transaction(s)`);
+  console.log(`[Solana] Saved ${saved} new transaction(s)`);
 
   await updateCursor("solana", transactions[0].signature);
-  return saved;
 }
 
-async function processEthereum(): Promise<IncomingTransfer[]> {
+async function processEthereum(): Promise<void> {
   console.log("[Ethereum] Starting...");
 
   const lastBlock = await getCursor("ethereum");
@@ -74,7 +75,7 @@ async function processEthereum(): Promise<IncomingTransfer[]> {
 
   if (rawTransfers.length === 0) {
     console.log("[Ethereum] No new transfers.");
-    return [];
+    return;
   }
 
   const mints = rawTransfers.map((t) => t.tokenMint);
@@ -92,14 +93,13 @@ async function processEthereum(): Promise<IncomingTransfer[]> {
   if (transfers.length === 0) {
     if (maxBlock) await updateCursor("ethereum", maxBlock);
     console.log("[Ethereum] All transfers below threshold. Cursor updated.");
-    return [];
+    return;
   }
 
   const saved = await saveTransactions(transfers);
-  console.log(`[Ethereum] Saved ${saved.length} new transaction(s)`);
+  console.log(`[Ethereum] Saved ${saved} new transaction(s)`);
 
   if (maxBlock) await updateCursor("ethereum", maxBlock);
-  return saved;
 }
 
 async function getAllStats(): Promise<AllStats> {
@@ -125,26 +125,26 @@ async function run(): Promise<void> {
 
   const results = await Promise.allSettled([processSolana(), processEthereum()]);
 
-  const allSaved: IncomingTransfer[] = [];
-
+  let chainFailed = false;
   for (const result of results) {
-    if (result.status === "fulfilled") {
-      allSaved.push(...result.value);
-    } else {
+    if (result.status === "rejected") {
+      chainFailed = true;
       console.error("Chain processing failed:", result.reason);
     }
   }
 
-  if (allSaved.length === 0) {
-    console.log("No new transactions to alert. Done.");
-    return;
+  // Alerts are driven by the database, not by this run's results: anything
+  // saved but not yet announced (including leftovers from a failed run) is sent.
+  const pending = await getPendingAlerts();
+
+  if (pending.length === 0) {
+    console.log("No pending alerts.");
+  } else {
+    console.log(`${pending.length} pending alert(s) to send`);
+    await sendAlerts(pending, getAllStats, markNotified);
   }
 
-  const chronological = allSaved.sort(
-    (a, b) => a.timestamp.getTime() - b.timestamp.getTime()
-  );
-
-  await sendAlerts(chronological, getAllStats);
+  if (chainFailed) process.exitCode = 1;
 
   console.log("Done.");
 }

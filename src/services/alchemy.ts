@@ -4,6 +4,9 @@ import type { AlchemyResponse, IncomingTransfer } from "../types";
 
 const ALCHEMY_URL = `https://eth-mainnet.g.alchemy.com/v2/${env.alchemyApiKey}`;
 
+// "external" + "internal" cover native ETH, including ETH forwarded by a contract.
+const TRACKED_CATEGORIES = ["external", "internal", "erc20"];
+
 interface AssetTransferParams {
   toAddress: string;
   category: string[];
@@ -21,7 +24,7 @@ async function fetchAssetTransfers(
 ): Promise<AlchemyResponse["result"]> {
   const params: AssetTransferParams = {
     toAddress: address,
-    category: ["erc20"],
+    category: TRACKED_CATEGORIES,
     fromBlock,
     toBlock: "latest",
     excludeZeroValue: true,
@@ -133,8 +136,11 @@ export async function fetchAllNewTransfers(
       return {
         chain: "ethereum" as const,
         signature: t.hash,
+        // Native ETH has no contract address: a null mint is priced as WETH.
         tokenMint: t.rawContract.address?.toLowerCase() ?? null,
-        tokenSymbol: t.asset ?? resolveEvmTokenSymbol(t.rawContract.address),
+        tokenSymbol:
+          t.asset ??
+          (t.rawContract.address ? resolveEvmTokenSymbol(t.rawContract.address) : "ETH"),
         amount: t.value,
         timestamp: timestamps.get(t.blockNum) ?? new Date(),
       };

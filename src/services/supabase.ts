@@ -26,10 +26,14 @@ export async function updateCursor(chain: Chain, value: string): Promise<void> {
   if (error) throw error;
 }
 
+/**
+ * Stores new transfers with `notified_at` left NULL, which queues their alert.
+ * Returns how many rows were actually inserted (duplicates are ignored).
+ */
 export async function saveTransactions(
   transfers: IncomingTransfer[]
-): Promise<IncomingTransfer[]> {
-  if (transfers.length === 0) return [];
+): Promise<number> {
+  if (transfers.length === 0) return 0;
 
   const rows = transfers.map((t) => ({
     chain: t.chain,
@@ -48,8 +52,46 @@ export async function saveTransactions(
 
   if (error) throw error;
 
-  const insertedSigs = new Set((data ?? []).map((r: { signature: string }) => r.signature));
-  return transfers.filter((t) => insertedSigs.has(t.signature));
+  return (data ?? []).length;
+}
+
+/** Transfers stored in the database whose alert has not been delivered yet. */
+export async function getPendingAlerts(): Promise<IncomingTransfer[]> {
+  const { data, error } = await supabase
+    .from("transactions")
+    .select("chain, signature, token_mint, token_symbol, amount, amount_usd, timestamp")
+    .is("notified_at", null)
+    .order("timestamp", { ascending: true });
+
+  if (error) throw error;
+
+  return (data ?? []).map((row) => ({
+    chain: row.chain as Chain,
+    signature: row.signature,
+    tokenMint: row.token_mint,
+    tokenSymbol: row.token_symbol,
+    amount: Number(row.amount),
+    amountUsd: Number(row.amount_usd),
+    timestamp: new Date(row.timestamp),
+  }));
+}
+
+export async function markNotified(transfer: IncomingTransfer): Promise<void> {
+  const { data, error } = await supabase
+    .from("transactions")
+    .update({ notified_at: new Date().toISOString() })
+    .eq("chain", transfer.chain)
+    .eq("signature", transfer.signature)
+    .select("signature");
+
+  if (error) throw error;
+
+  // Without this guard a silently rejected update would resend the alert on every run.
+  if ((data ?? []).length === 0) {
+    throw new Error(
+      `Could not mark ${transfer.chain} transaction ${transfer.signature} as notified`
+    );
+  }
 }
 
 export async function getMonthlyTotal(chain?: Chain): Promise<number> {
